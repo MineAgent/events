@@ -16,7 +16,7 @@ import net.minecraft.world.attribute.EnvironmentAttributes;
  * “可以睡觉了”事件：从不能睡变为能睡时上报一次，并带上触发原因。
  *
  * <p>“能睡”直接采用客户端当前维度的原版床规则（{@code BED_RULE}），
- * 因此与 26.3 服务端判断一致：天黑（夜晚或雷暴使天空变暗）时返回 true，
+ * 因此与原版服务端判断一致：天黑（夜晚或雷暴使天空变暗）时返回 true，
  * 下界 / 末地等固定时间维度返回 false。
  *
  * <p>触发原因：
