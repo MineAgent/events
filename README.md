@@ -2,12 +2,14 @@
 
 # MC-event
 
-把 Minecraft 里的游戏事件以 JSON 实时 POST 到本机 `127.0.0.1:3422`，供外部程序订阅。
+把 Minecraft 里的游戏事件以 JSON 实时 POST 到本机接收端，供外部程序订阅。**启动后默认关闭**：
+在游戏里的 MineAgent 设置页手动开启并输入本机接收端口，运行中可以停止；开关、地址和端口
+都不持久化。也可以用 `-Dmcevent.endpoint=...` 指定本次启动的地址。
 
 | 目录 | 内容 |
 |---|---|
 | [`server/tcp_server.py`](server/tcp_server.py) | 接收端：只依赖 Python 标准库的 TCP/HTTP 服务，把事件按行打印到屏幕 |
-| [`mod/`](mod/) | Fabric 模组 **MC Event Reporter 1.2.1**：**纯客户端**，Minecraft 26.2 / 26.3 + Fabric Loader 0.19.5+，不依赖 Fabric API、不需要服务端安装 |
+| [`mod/`](mod/) | Fabric 模组 **MC Event Reporter 1.3.0**：**纯客户端**，Minecraft 26.2 / 26.3 + Fabric Loader 0.19.5+，不依赖 Fabric API、不需要服务端安装 |
 
 ## 1. 启动接收端
 
@@ -36,7 +38,7 @@ curl -X POST -H 'Content-Type: application/json' \
 ```sh
 cd mod
 ./gradlew build
-cp build/libs/mc-event-1.2.1.jar ~/.minecraft/mods/
+cp build/libs/mc-event-1.3.0.jar ~/.minecraft/mods/
 ```
 
 把 jar 放进 26.2 或 26.3 的 `26.x-Fabric` 实例的 `mods/` 后正常启动游戏即可；同一个 jar 同时支持两代。
@@ -50,11 +52,42 @@ Baritone 相关代码保持 1.19.0 编译期依赖不变，26.3 的 Baritone 适
 以上详细实测来自 26.3。恢复双版本支持后，在与其余模组同装的隔离集成测试中，26.2 与 26.3 都收到了
 `chat` 和 `player_hurt` 事件，接收端记录到对应 JSON。
 
-目标地址默认是 `http://127.0.0.1:3422/`，需要改的话给 JVM 加参数
-`-Dmcevent.endpoint=http://127.0.0.1:其它端口/`。
+### 开启、停止与接收地址（1.3.0）
+
+* **默认关闭**：不带参数启动时不会发送任何事件，日志会说明事件上报默认关闭。关闭期间产生的事件
+  直接丢弃，不排队，之后开启也不会补发。
+* **手动开启**：装了 MGHttpdProvider 1.4.0+ 后，在「选项 → 在线选项... → MineAgent... → 事件上报」
+  点「开始上报」，输入一次本机接收端口（1–65535），确认后 POST 到 `http://127.0.0.1:<端口>/`。
+  26.2 单人世界里从「暂停 → 选项 → 世界选项... → MineAgent...」进入。运行中按钮变成「停止上报」，
+  点击立即停止并丢弃还没发出的队列；再次开启需要重新输入端口。开关和端口只对本次启动有效，
+  不写任何配置文件，每次启动都从未开启状态开始。
+* **启动覆盖**：给 JVM 加 `-Dmcevent.endpoint=http://127.0.0.1:其它端口/`（或任意 http/https 地址）
+  时，本次启动直接用该地址开始上报，不需要先手动开启；设置页里仍然可以停止，或停止后重新输入
+  本机端口开启。地址不是合法的 http/https URI 时只记一条警告并保持关闭。**没有参数时保持关闭，
+  不会自动 POST 到 3422。**
+* **可选依赖与降级**：`httpdprovider` 仍是可选推荐依赖（`recommends`，不是 `depends`）。设置页入口
+  需要 provider 1.4.0+；只装旧版（1.0–1.3）时 `/evt` 目录照常可用，但没有「事件上报」设置页，
+  只能用上面的启动参数开启上报。没装 provider 时 `/evt` 和设置页都不存在，事件上报本身不受影响。
 
 `mod/libs/baritone-api-fabric-1.19.0.jar` 只是 Baritone 的编译期依赖（`compileOnly`），
 不会打进模组；运行时直接用 `mods/` 里的 Baritone，没装 Baritone 时相关功能自动跳过。
+
+开关、停止、启动参数和非法地址这些逻辑可以脱离游戏自检（不需要 Minecraft，只用游戏自带的
+slf4j 接口）：
+
+```sh
+cd mod
+SLF4J=$(find ~/.gradle/caches/modules-2/files-2.1/org.slf4j/slf4j-api -name 'slf4j-api-*.jar' | sort | tail -1)
+rm -rf /tmp/mcevent-verify && mkdir -p /tmp/mcevent-verify
+javac --release 25 -encoding UTF-8 -cp "$SLF4J" -d /tmp/mcevent-verify \
+  src/main/java/com/mineagent/mcevent/Reporter.java tools/VerifyReporter.java
+java -cp "/tmp/mcevent-verify:$SLF4J" com.mineagent.mcevent.VerifyReporter
+# VerifyReporter OK
+```
+
+自检覆盖：无参数默认关闭且不向旧的 3422 发送、按端口开启后发送、停止后丢弃/不再发送、
+停止后再次开启、非法端口不打断当前上报、`-Dmcevent.endpoint` 自动开启并保留路径、
+非法 URI 或非 http(s) 地址只降级为关闭。
 
 ### 3420 `/evt/` 事件目录（可选）
 
@@ -70,6 +103,9 @@ curl -s http://127.0.0.1:3420/evt/
 player_hurt damage_type attacker_type attacker health_before health_after absorption_before absorption_after health_lost absorption_lost damage_taken max_health hits_same_tick
 item_pickup item count
 chat message
+action_bar message
+effect_change effect action before after
+item_break item slot
 hunger_change from to threshold
 can_sleep reason
 baritone_task_end result goal
@@ -78,7 +114,7 @@ player_death message damage_type attacker attacker_type
 player_respawn dimension
 ```
 
-这是静态目录，不返回事件内容；实际事件仍然 POST 到 `127.0.0.1:3422`。
+这是静态目录，不返回事件内容，也不受「事件上报」开关影响；实际事件只在开启上报后 POST 到接收端。
 没装 MGHttpdProvider 时该端点不存在，模组其它功能不受影响。
 
 ## 3. 事件格式
@@ -108,6 +144,9 @@ player_respawn dimension
 | `player_hurt` | 玩家受到伤害（包括被伤害吸收挡下、生命值没掉的情况） |
 | `item_pickup` | 本地玩家捡起物品 |
 | `chat` | 聊天栏收到任意一行文本 |
+| `action_bar` | 动作栏（快捷栏上方）收到非空提示文本 |
+| `effect_change` | 本机玩家的状态效果收到添加、更新或移除同步 |
+| `item_break` | 本机玩家收到工具或装备彻底损坏的实体事件 |
 | `hunger_change` | 饥饿值向下跨过 18 / 6 / 0 |
 | `can_sleep` | 从不能睡变为能睡（入夜或雷暴开始） |
 | `baritone_task_end` | Baritone 任务结束（装了 Baritone 才会上报） |
@@ -166,6 +205,77 @@ player_respawn dimension
 ```json
 {"type":"chat","time":208056,"position":{...},"data":{"message":"[Baritone] Going to: GoalBlock{x=4,y=134,z=6}"}}
 ```
+
+### `action_bar`（动作栏提示）
+
+动作栏（快捷栏上方）每次收到非空提示时上报，包括服务器发来的动作栏消息和经原版
+`Hud#setOverlayMessage` 设置的本地/模组提示。不包含聊天栏、标题、副标题、Boss Bar、
+物品名称提示或模组自行绘制的文本。
+
+| `data` 字段 | 说明 |
+|---|---|
+| `message` | 提示纯文本（不含组件颜色/样式，保留原始空白） |
+
+```json
+{"type":"action_bar","time":208056,"position":{"x":2.5,"y":64.0,"z":6.5},"data":{"message":"动作栏测试"}}
+```
+
+相同文本每次被重新设置都会上报，不去重、不节流；正常逐帧显示不重复上报。
+空文本清除、自然消失和未进入世界时不产生事件。上报关闭期间的提示不会补发。
+
+在允许使用指令的世界里开启事件上报后，可执行：
+
+```mcfunction
+/title @s actionbar {"text":"动作栏测试"}
+```
+
+接收端应收到一个 `action_bar` 事件；再次执行同一指令会再收到一个。
+该提示本身不会产生 `chat` 事件（指令反馈如果进入聊天栏，仍会独立产生 `chat`）。
+
+### `effect_change`（状态效果变化）
+
+只报告本机玩家的服务端效果同步，不把每 tick 剩余时间减少当作更新。
+
+| `data` 字段 | 说明 |
+|---|---|
+| `effect` | 效果注册 ID，如 `minecraft:speed` |
+| `action` | `added` / `updated` / `removed` |
+| `before` / `after` | 变化前后快照；不存在或无法取得时为 `null` |
+
+快照包含 `amplifier`（从 0 开始）、`duration_ticks`（无限为 -1）、`ambient`、
+`visible`（粒子可见）、`show_icon`。等级变化、续时和显示属性变化都属于更新；
+完全相同的同步快照忽略。到期、喝奶和命令清除统一报告 `removed`，不猜测原因。
+移除包到达时若客户端已无该效果，仍报告移除，`before=null`。
+
+```json
+{"effect":"minecraft:speed","action":"added","before":null,"after":{"amplifier":0,"duration_ticks":600,"ambient":false,"visible":true,"show_icon":true}}
+```
+
+登录或换维度后的初始同步也按上述规则报告；断线和玩家对象更换本身不合成移除事件。
+未同步为持续状态的瞬时效果不在覆盖范围。可用以下指令测试：
+
+```mcfunction
+/effect give @s minecraft:speed 30 0
+/effect give @s minecraft:speed 60 1
+/effect clear @s minecraft:speed
+```
+
+### `item_break`（工具、装备损坏）
+
+监听本机玩家的原版损坏实体事件，不监听音频；静音仍上报，单独播放损坏声音不会上报。
+
+| `data` 字段 | 说明 |
+|---|---|
+| `item` | 物品注册 ID；事件到达时槽位已空则为 `null`，不猜测旧物品 |
+| `slot` | `mainhand`、`offhand`、`head`、`chest`、`legs`、`feet`、`body`、`saddle` |
+
+```json
+{"item":"minecraft:iron_pickaxe","slot":"mainhand"}
+```
+
+一次损坏实体事件报告一次，同一 tick 多件装备损坏不会合并。
+普通耐久降低、换装、丢弃、清空背包或命令替换物品不报告；附近实体损坏也不报告。
+耐久耗尽但没有触发原版破碎事件的物品不报告。
 
 ### `hunger_change`（饥饿值跨阈值）
 
@@ -291,7 +401,8 @@ player_respawn dimension
 * **同一 tick 多次受伤**：按次数各上报一条，共享同一份生命值差值，用 `hits_same_tick` 标注。
 * **Baritone 的 `PathEvent.AT_GOAL` 在这个版本里不可靠**（空闲时还会每 tick 刷 `CANCELED`），
   所以任务结束改用每 tick 观察 `getGoal()` 是否被清空来判定。
-* 事件发送在独立守护线程里，接收端没开不会卡游戏，只在日志里记一次警告。
+* 事件发送在独立守护线程里，接收端没开不会卡游戏，只在每次开启后的第一次失败记一条警告。
+  未开启上报时事件在游戏线程直接丢弃，不进入队列；点击「停止上报」会丢弃尚未发送的队列。
 
 ## 许可证
 

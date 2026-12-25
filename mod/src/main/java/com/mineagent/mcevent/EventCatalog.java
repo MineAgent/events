@@ -27,6 +27,9 @@ final class EventCatalog {
                 "max_health", "hits_same_tick"));
         EVENTS.put("item_pickup", List.of("item", "count"));
         EVENTS.put("chat", List.of("message"));
+        EVENTS.put("action_bar", List.of("message"));
+        EVENTS.put("effect_change", List.of("effect", "action", "before", "after"));
+        EVENTS.put("item_break", List.of("item", "slot"));
         EVENTS.put("hunger_change", List.of("from", "to", "threshold"));
         EVENTS.put("can_sleep", List.of("reason"));
         EVENTS.put("baritone_task_end", List.of("result", "goal"));

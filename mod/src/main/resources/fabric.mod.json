@@ -3,7 +3,7 @@
 	"id": "mc-event",
 	"version": "${version}",
 	"name": "MC Event Reporter",
-	"description": "纯客户端模组：把游戏内事件（玩家受伤、获得物品）以 JSON POST 到本机 127.0.0.1:3422，供外部程序实时订阅。事件从客户端本来就收到的原版网络包中读取，因此连接原版服务器也能用。",
+	"description": "纯客户端模组：把游戏内事件以 JSON POST 到本机接收端，供外部程序实时订阅。默认关闭，在 MineAgent 设置页的「事件上报」里手动开启并输入本机端口（需 MGHttpdProvider 1.4.0+），也可用 -Dmcevent.endpoint 指定启动地址。事件从客户端本来就收到的原版网络包中读取，因此连接原版服务器也能用。",
 	"authors": [
 		"MineAgent"
 	],

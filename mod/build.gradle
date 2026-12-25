@@ -27,8 +27,9 @@ dependencies {
 	compileOnly files('libs/baritone-api-fabric-1.19.0.jar')
 
 	// MGHttpdProvider 的注册 API，仅编译期使用：没装 provider 时不挂 /evt，也
-	// 不会加载引用它的类。
-	compileOnly files('libs/httpdprovider-1.1.1.jar')
+	// 不会加载引用它的类。1.4.0 新增共享设置主页（MineAgentSettings），
+	// 旧 provider 上只在版本检查通过后才登记「事件上报」页。
+	compileOnly files('libs/httpdprovider-1.4.0.jar')
 }
 
 processResources {
